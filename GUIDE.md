@@ -16,7 +16,7 @@ The easiest way to keep the architecture straight is a restaurant.
 
 | Restaurant | Research Desk | File |
 |---|---|---|
-| **Customers** | The front ends: the terminal, the HTML page, and the React page | `desk.ts`, `public/chat.html`, `web-react/` |
+| **Customers** | The front ends: the terminal, the HTML page, the React page, and the native desktop app | `desk.ts`, `public/chat.html`, `web-react/`, `native/` |
 | **Waiter** | The web server, which carries orders between the dining room and the kitchen | `server.ts` |
 | **Kitchen manager** | The core, the only code that talks to the kitchen | `core.ts` |
 | **Kitchen + order book** | Pi Durable plus the SQLite database | `@earendil-works/pi-durable`, `data/desk.sqlite` |
@@ -46,6 +46,7 @@ Each layer knows only the layer next to it. The React page has never heard of Pi
     │   ├── home.html       ← home page at /
     │   ├── architecture.html ← how the front ends connect, at /code-architecture
     │   └── chat.html       ← plain HTML chat at /html/
+    ├── native/             ← native desktop app (Rust + Rune), a client of server.ts
     ├── web-react/          ← React chat at /react/ (Vite + React 19 + TypeScript)
     │   └── src/
     │       ├── api.ts      ← the contract with the server: routes, stream reading
@@ -241,6 +242,9 @@ Every front end reaches `core.ts` and nothing else, so adding one never touches 
 `core.ts` offers `messages()` (the saved transcript, append-only), `watchLive()` (the live status board, current state
 first, then every change) and `cancel()`. With those, an adapter for another client's wire format is a thin
 translation layer. Messages need no translation when the client also speaks pi-ai messages; only the events do.
+
+The native desktop app (`native/`) shows the other route: no adapter at all. It is written against the server's own
+routes, the same ones the web pages use, so the server didn't change for it.
 
 ---
 

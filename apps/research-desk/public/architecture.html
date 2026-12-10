@@ -33,10 +33,11 @@
 <main>
 	<a class="back" href="/">← Home</a>
 	<h1>Code architecture</h1>
-	<p class="lede">How each front end reaches the same brain. Three doors, one kitchen.</p>
+	<p class="lede">How each front end reaches the same brain. Four doors, one kitchen.</p>
 
 	<pre><code>  HTML chat ─┐
-  React chat ┴─ HTTP ─▶ server.ts ─┐
+  React chat ┼─ HTTP ─▶ server.ts ─┐
+  Native app ┘                     │
                                    ├─▶ core.ts ─▶ Pi Durable ─▶ SQLite + the model
   Terminal ──────── direct ────────┘</code></pre>
 	<p>Every front end ends at <code>core.ts</code>, the only file that talks to Pi Durable. Pi Durable saves each
@@ -68,6 +69,18 @@
 
 
 	<section>
+		<h2>Native desktop app · Rust <span>native/</span></h2>
+		<pre><code>native app (Rust, Rune) ──HTTP──▶ server.ts ──▶ core.ts ──▶ Pi Durable
+     ▲                               │
+     └──── SSE: text / tool / done ──┘    (and /api/approvals, polled every 1.5 s)</code></pre>
+		<p>A window drawn by <a href="https://github.com/anomalyco/rune">Rune</a>, a GPU-rendered Rust UI framework. It
+		uses exactly the routes the web pages use: <code>/api/ask</code> for streamed answers, <code>/api/history</code>
+		and <code>/api/approvals</code>. Network calls run on background threads and hand their results to the window with
+		Rune's <code>AppHandle::update</code>, so the window never waits. It sends the server's own address as
+		<code>Origin</code>, like the server's own pages, and reconnects by itself when the server comes back.</p>
+	</section>
+
+	<section>
 		<h2>Terminal <span>node desk.ts</span></h2>
 		<pre><code>desk.ts ──import──▶ core.ts ──▶ Pi Durable ──▶ data/desk.sqlite
    ▲                   │                        (locked: one owner)
@@ -75,8 +88,8 @@
 		<p>No HTTP at all: <code>desk.ts</code> imports <code>core.ts</code> and calls the same <code>ask()</code>, and its
 		<code>onEvent</code> writes text straight to your terminal. That makes it the database's owner, just as the web
 		server is. Pi Durable allows one owner at a time, so a lock file (<code>data/desk.lock</code>) keeps the terminal
-		and the web server from running together. The three web-based front ends are all clients of one server, so they
-		can be open together.</p>
+		and the web server from running together. The browser chats and the native app are all clients of one server, so
+		they can be open together.</p>
 	</section>
 </main>
 </body>

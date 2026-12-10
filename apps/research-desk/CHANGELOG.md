@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.1.0
+
+- **Native desktop app** in `native/`, built with [Rune](https://github.com/anomalyco/rune) (Rust, GPU-rendered). It is
+  one more client of `server.ts`, on the same routes as the web pages: the conversation with Markdown, answers streaming
+  as they're written, the tools each answer used, the model picker, and the approval card (Approve / Keep current).
+  Network calls run on background threads; it reconnects by itself when the server comes back, and Send waits while an
+  answer is running or the server is unreachable.
+- Tested: 8 Rust tests (`cargo test`: the event stream, the window's state and screens, headless); and end to end
+  against a real `server.ts` whose model was the test suite's fake network: a question typed, streamed and saved; an
+  overwrite parked by one window and approved from a fresh window, with the note changed on disk; offline, then
+  reconnecting when the server started.
+- Home and architecture pages: the desktop app. Paths on the home page are now relative to the repository.
+
 ## 2.0.0
 
 - First public release. The connector for a private native client (`/api/pi/…` routes) is removed, leaving three

@@ -8,7 +8,8 @@ remembers the whole conversation. Its point is durability: **kill it mid-answer 
 it finishes the same answer**, without asking the model the same question twice or saving a note twice. It also asks
 before overwriting a note, and that question keeps waiting across restarts until someone answers.
 
-Three front ends share one core: a plain HTML chat, a React chat and a terminal chat.
+Four front ends share one core: a plain HTML chat, a React chat, a native desktop app (Rust, built with
+[Rune](https://github.com/anomalyco/rune)) and a terminal chat.
 
 ## Quick start
 
@@ -28,7 +29,7 @@ Details, models, the approval gate and how crash recovery works: [`apps/research
 
 | Path | What it is |
 |---|---|
-| `apps/research-desk/` | The app: `core.ts` (the only code that talks to Pi Durable), `server.ts`, `desk.ts`, the web pages, `web-react/` and the tests |
+| `apps/research-desk/` | The app: `core.ts` (the only code that talks to Pi Durable), `server.ts`, `desk.ts`, the web pages, `web-react/`, `native/` and the tests |
 | `research/` | Notes the agent writes, plain Markdown (a few examples included) |
 | [`GUIDE.md`](GUIDE.md) | A plain-language walk through the architecture, the bugs found along the way and what each one teaches |
 

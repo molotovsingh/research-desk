@@ -90,24 +90,32 @@
 
 
 	<section>
+		<h2>Native desktop app (Rust)</h2>
+		<div class="cmds">
+			<div class="cmd"><code>cd native && cargo run</code><span>opens the window</span><button data-copy>Copy</button></div>
+		</div>
+		<p class="notes">Built with <a href="https://github.com/anomalyco/rune">Rune</a>. It talks to this server, so it can stay open together with the browser chats. Another port? Set <code class="inline">DESK_URL</code>.</p>
+	</section>
+
+	<section>
 		<h2>Or use the terminal</h2>
 		<div class="cmds">
 			<div class="cmd"><code>node desk.ts</code><span>chat</span><button data-copy>Copy</button></div>
 			<div class="cmd"><code>node desk.ts "your question"</code><span>ask once</span><button data-copy>Copy</button></div>
 			<div class="cmd"><code>node desk.ts --history</code><span>show the conversation</span><button data-copy>Copy</button></div>
 		</div>
-		<p class="notes">Run these in <code class="inline">~/pidurable/apps/research-desk</code>. Stop this web server first (see below).</p>
+		<p class="notes">Run these in <code class="inline">apps/research-desk</code>. Stop this web server first (see below).</p>
 	</section>
 
 	<section>
 		<h2>Good to know</h2>
 		<ul class="tips">
-			<li><strong>One at a time.</strong> The web server and the terminal share one database, so only one can be open. The two browser chats both go through the web server, so they can be open together.</li>
+			<li><strong>One at a time.</strong> The web server and the terminal share one database, so only one can be open. The browser chats and the desktop app all go through the web server, so they can be open together.</li>
 			<li><strong>Stopping.</strong> Web server: <code class="inline">Ctrl-C</code> in its terminal (<code class="inline">Ctrl-Z</code> only pauses, so the server ignores it and reminds you). Terminal chat: <code class="inline">/exit</code> or <code class="inline">Ctrl-D</code>.</li>
 			<li><strong>Starting the web server.</strong> <code class="inline">node server.ts</code>, then come back to this page.</li>
 			<li><strong>Approvals.</strong> Before replacing an existing note, the agent asks and waits, even across restarts. Answer in either chat (or y/n in the terminal).</li>
 			<li><strong>Crash-safe.</strong> If anything stops mid-answer, the question is finished the next time you start.</li>
-			<li><strong>Where things live.</strong> Conversation: <code class="inline">data/desk.sqlite</code>. Notes: <code class="inline">~/pidurable/research/</code>.</li>
+			<li><strong>Where things live.</strong> Conversation: <code class="inline">data/desk.sqlite</code>. Notes: <code class="inline">research/</code> at the top of the repository.</li>
 		</ul>
 	</section>
 </main>
@@ -164,7 +172,7 @@ $("stopServer").addEventListener("click", async () => {
 		const res = await fetch("/api/shutdown", { method: "POST" });
 		if (!res.ok) throw new Error((await res.json()).error ?? res.statusText);
 		stopped = true;
-		setState("Server stopped. Start it again with node server.ts in ~/pidurable/apps/research-desk", true);
+		setState("Server stopped. Start it again with node server.ts in apps/research-desk", true);
 		$("stopServer").disabled = true;
 		$("stopServer").textContent = "Stopped";
 	} catch (error) {

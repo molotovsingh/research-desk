@@ -1,6 +1,6 @@
 # Research Desk
 
-**Version 2.0.0** (see [CHANGELOG.md](CHANGELOG.md)). The version lives in `package.json`, and the app reads it from there. Check it with `node desk.ts --version`; it also appears in the chat banner and the web page header.
+**Version 2.1.0** (see [CHANGELOG.md](CHANGELOG.md)). The version lives in `package.json`, and the app reads it from there. Check it with `node desk.ts --version`; it also appears in the chat banner and the web page header.
 
 A small command-line research assistant powered by [Pi Durable](https://earendil.com/posts/pi-durable/) (`@earendil-works/pi-durable`).
 
@@ -32,6 +32,18 @@ node server.ts            # then open http://127.0.0.1:4321/react/
 
 The same app built with React (`web-react/`), against the same API. To develop it with live reload, run `node server.ts` and `npm run dev:react` together, then open http://localhost:5173/react/. Vite forwards `/api` to the server on `DESK_PORT` (default 4321).
 
+**Native desktop app (Rust)**
+
+A window built with [Rune](https://github.com/anomalyco/rune), talking to the same server. Needs Rust (rustup) and, the
+first time, a few minutes to build:
+
+```bash
+node server.ts            # in one terminal
+cd native && cargo run    # in another; DESK_URL=http://127.0.0.1:PORT for another port
+```
+
+See [`native/README.md`](native/README.md).
+
 **In the terminal**
 
 ```bash
@@ -43,7 +55,7 @@ node desk.ts --history                         # show the conversation
 In chat, `/notes` lists saved notes, `/history` shows the conversation, and `/exit` (or Ctrl-D) quits.
 Ctrl-C during an answer exits immediately. The question stays pending and is finished the next time you start the app.
 
-The two browser chats both go through the web server, so they can be open together. The terminal app and the web server can't: only one of those two can be open at a time. Pi Durable allows a single process to own the database, and a lock file (`data/desk.lock`) enforces this.
+The browser chats and the desktop app all go through the web server, so they can be open together. The terminal app and the web server can't: only one of those two can be open at a time. Pi Durable allows a single process to own the database, and a lock file (`data/desk.lock`) enforces this.
 
 ## Files
 
@@ -56,6 +68,7 @@ The two browser chats both go through the web server, so they can be open togeth
 | `public/home.html` | The home page at `/`: options, live status, how to start and stop |
 | `public/architecture.html` | The code architecture page at `/code-architecture`: how each front end connects |
 | `public/chat.html` | The plain HTML chat at `/html/`: one file, no build step, no dependencies |
+| `native/` | The native desktop app (Rust, Rune): `src/api.rs` (the server contract), `src/main.rs` (the window) |
 | `web-react/` | The React page: `src/api.ts` (the server contract), `src/useDesk.ts` (state and streaming), `src/components/` (screen pieces) |
 
 ## Approvals
@@ -64,6 +77,7 @@ When the agent wants to **replace an existing note** with different text, it sto
 (for up to a day, and across restarts) until you answer:
 
 - **Browser chats:** an "Overwrite research/…?" card shows the current and proposed text, with **Approve** and **Keep current**.
+- **Desktop app:** the same card, with **Approve** and **Keep current**.
 - **Terminal:** it shows the proposed note and asks `y`/`n`. Quit while it waits, and it asks again next time you start.
 
 New notes are saved without asking. Declining leaves the note untouched, and the model is told.
