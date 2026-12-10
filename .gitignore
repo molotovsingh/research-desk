@@ -1,0 +1,20 @@
+# macOS
+.DS_Store
+
+# Local pi agent session state
+.pi/autoresearch/
+
+# Environment / secrets
+.env
+.env.*
+
+# Common build/dependency output
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+dist/
+build/
+
+# Research Desk local database
+apps/*/data/

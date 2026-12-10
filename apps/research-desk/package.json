@@ -1,0 +1,22 @@
+{
+  "name": "research-desk",
+  "version": "2.0.0",
+  "license": "MIT",
+  "description": "A tiny crash-proof research assistant powered by Pi Durable",
+  "scripts": {
+    "history": "node desk.ts --history",
+    "web": "node server.ts",
+    "chat": "node desk.ts",
+    "build:react": "cd web-react && npm install && npm run build",
+    "dev:react": "cd web-react && npm run dev",
+    "test": "node --test test/"
+  },
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@earendil-works/chord": "~1.8.0",
+    "@earendil-works/pi-ai": "~1.8.0",
+    "@earendil-works/pi-durable": "~1.8.0",
+    "@earendil-works/pi-schema": "~1.8.0"
+  }
+}

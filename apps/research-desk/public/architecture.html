@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code architecture · Research Desk</title>
+<style>
+	:root { --bg: #fafaf9; --fg: #1c1917; --muted: #78716c; --line: #e7e5e4; --soft: #f0efed; color-scheme: light dark; }
+	@media (prefers-color-scheme: dark) {
+		:root { --bg: #161514; --fg: #e7e5e4; --muted: #8a837d; --line: #2a2826; --soft: #1e1c1a; }
+	}
+	* { box-sizing: border-box; }
+	body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.65 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; }
+	main { max-width: 760px; margin: 0 auto; padding: 48px 20px 72px; }
+	a { color: inherit; }
+	.back { font-size: 13px; color: var(--muted); text-decoration: none; }
+	.back:hover { color: var(--fg); }
+	h1 { font-size: 22px; font-weight: 600; margin: 14px 0 4px; }
+	.lede { color: var(--muted); margin: 0 0 28px; }
+	section { border-top: 1px solid var(--line); padding: 26px 0 6px; }
+	h2 { font-size: 15px; font-weight: 600; margin: 0 0 8px; display: flex; gap: 10px; align-items: baseline; }
+	h2 span { font-size: 12px; font-weight: 400; color: var(--muted); }
+	p { margin: 0 0 14px; }
+	pre {
+		font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: var(--soft);
+		border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto; margin: 0 0 18px;
+	}
+	code { font: 13px ui-monospace, "SF Mono", Menlo, monospace; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+	pre code { background: none; padding: 0; }
+</style>
+</head>
+<body>
+<main>
+	<a class="back" href="/">← Home</a>
+	<h1>Code architecture</h1>
+	<p class="lede">How each front end reaches the same brain. Three doors, one kitchen.</p>
+
+	<pre><code>  HTML chat ─┐
+  React chat ┴─ HTTP ─▶ server.ts ─┐
+                                   ├─▶ core.ts ─▶ Pi Durable ─▶ SQLite + the model
+  Terminal ──────── direct ────────┘</code></pre>
+	<p>Every front end ends at <code>core.ts</code>, the only file that talks to Pi Durable. Pi Durable saves each
+	question, model turn and tool call to <code>data/desk.sqlite</code> <em>before</em> anything is shown, so a crash
+	loses nothing. The front ends differ only in how they reach <code>core.ts</code> and how they draw what comes back.</p>
+
+	<section>
+		<h2>Chat · HTML <span>/html/</span></h2>
+		<pre><code>chat.html ──POST /api/ask──▶ server.ts ──ask()──▶ core.ts ──submit──▶ Pi Durable
+    ▲                           │                     ▲                  │
+    └───── SSE: data: {…} ──────┘◀───── onEvent ──────┘◀── watch pi.live ┘</code></pre>
+		<p>One plain HTML file, served by <code>server.ts</code>. When you press Enter, it POSTs your question with a
+		random <code>requestId</code>, which makes the question exactly-once. The server keeps that response open as a
+		server-sent-events stream. <code>core.ts</code> watches Pi Durable's live board (<code>pi.live</code>) and turns each
+		change into a text or tool event, which the server writes to the stream as a <code>data:</code> line. History comes
+		from <code>GET /api/history</code>, read straight from the saved transcript.</p>
+	</section>
+
+	<section>
+		<h2>Chat · React <span>/react/</span></h2>
+		<pre><code>components ◀── useDesk() ◀── api.ts ──same 4 routes──▶ server.ts ─▶ core.ts ─▶ Pi Durable
+(screen)        (state)      (contract)</code></pre>
+		<p>The same conversation over the same routes. Only the screen is different. <code>api.ts</code> is the contract:
+		the routes and the stream reader, in one file. <code>useDesk()</code> holds the state and turns stream events into
+		messages, and the components only draw. Vite builds it into <code>web-react/dist</code>, which
+		<code>server.ts</code> serves at <code>/react/</code>. Adding it changed one route in the server and nothing in
+		<code>core.ts</code> or Pi Durable. That's the layering paying off.</p>
+	</section>
+
+
+	<section>
+		<h2>Terminal <span>node desk.ts</span></h2>
+		<pre><code>desk.ts ──import──▶ core.ts ──▶ Pi Durable ──▶ data/desk.sqlite
+   ▲                   │                        (locked: one owner)
+   └── stdout ◀── onEvent</code></pre>
+		<p>No HTTP at all: <code>desk.ts</code> imports <code>core.ts</code> and calls the same <code>ask()</code>, and its
+		<code>onEvent</code> writes text straight to your terminal. That makes it the database's owner, just as the web
+		server is. Pi Durable allows one owner at a time, so a lock file (<code>data/desk.lock</code>) keeps the terminal
+		and the web server from running together. The three web-based front ends are all clients of one server, so they
+		can be open together.</p>
+	</section>
+</main>
+</body>
+</html>

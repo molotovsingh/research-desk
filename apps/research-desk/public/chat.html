@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Research Desk</title>
+<style>
+	:root {
+		--bg: #fafaf9; --fg: #1c1917; --muted: #78716c; --line: #e7e5e4;
+		--soft: #f0efed; --accent: #1c1917; --code: #f0efed;
+		color-scheme: light dark;
+	}
+	@media (prefers-color-scheme: dark) {
+		:root { --bg: #161514; --fg: #e7e5e4; --muted: #8a837d; --line: #2a2826;
+			--soft: #22201e; --accent: #e7e5e4; --code: #22201e; }
+	}
+	* { box-sizing: border-box; }
+	html, body { height: 100%; margin: 0; }
+	body {
+		background: var(--bg); color: var(--fg);
+		font: 15px/1.6 ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
+		display: grid; grid-template-rows: auto 1fr auto;
+	}
+	header {
+		display: flex; align-items: baseline; gap: 12px;
+		padding: 14px 20px; border-bottom: 1px solid var(--line);
+	}
+	header h1 { font-size: 15px; font-weight: 600; margin: 0; }
+	header h1 a.home { text-decoration: none; }
+	header h1 a.home:hover { color: var(--muted); }
+	header .model { color: var(--muted); font-size: 12px; }
+	select.model { font: inherit; font-size: 12px; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; max-width: 46vw; }
+	.switched { color: var(--muted); font-size: 12px; margin: 0 0 6px; }
+	header button { margin-left: auto; }
+	button {
+		font: inherit; font-size: 13px; color: var(--fg); background: none;
+		border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer;
+	}
+	button:hover { background: var(--soft); }
+
+	main { overflow-y: auto; }
+	#log { max-width: 720px; margin: 0 auto; padding: 24px 20px 8px; }
+	.msg { margin: 0 0 22px; }
+	.user {
+		background: var(--soft); border-radius: 10px; padding: 8px 14px;
+		width: fit-content; max-width: 85%; margin-left: auto; white-space: pre-wrap;
+	}
+	.assistant > :first-child { margin-top: 0; }
+	.assistant > :last-child { margin-bottom: 0; }
+	.tools { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+	.tool { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 0 8px; }
+	.error { color: #b91c1c; font-size: 13px; white-space: pre-wrap; }
+	.empty { color: var(--muted); text-align: center; margin-top: 18vh; }
+	.cursor::after { content: "▍"; color: var(--muted); animation: blink 1s steps(2) infinite; }
+	@keyframes blink { 50% { opacity: 0; } }
+
+	pre, code { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code); border-radius: 5px; }
+	code { padding: 1px 4px; }
+	pre { padding: 10px 12px; overflow-x: auto; }
+	pre code { padding: 0; background: none; }
+	h1, h2, h3 { font-size: 1em; margin: 1.2em 0 .4em; }
+	ul, ol { padding-left: 1.3em; }
+	a { color: inherit; }
+
+	footer { padding: 12px 20px 18px; }
+	form { max-width: 720px; margin: 0 auto; display: flex; gap: 8px; align-items: flex-end; }
+	textarea {
+		flex: 1; resize: none; font: inherit; color: var(--fg); background: var(--bg);
+		border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; max-height: 200px; outline: none;
+	}
+	textarea:focus { border-color: var(--muted); }
+	form button { padding: 9px 14px; border-radius: 10px; background: var(--accent); color: var(--bg); border: none; }
+	form button:disabled, textarea:disabled { opacity: .5; cursor: default; }
+	.hint { max-width: 720px; margin: 6px auto 0; color: var(--muted); font-size: 12px; }
+	#approvals { max-width: 720px; margin: 0 auto; }
+	.approval { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; background: var(--soft); }
+	.approval strong { font-weight: 600; }
+	.approval details { margin: 8px 0; font-size: 13px; }
+	.approval summary { cursor: pointer; color: var(--muted); }
+	.approval pre { max-height: 180px; overflow: auto; white-space: pre-wrap; margin: 6px 0; }
+	.approval .actions { display: flex; gap: 8px; margin-top: 8px; }
+	.approval button.yes { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+
+	aside {
+		position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100%);
+		background: var(--bg); border-left: 1px solid var(--line); padding: 16px 20px; overflow-y: auto;
+		transform: translateX(100%); transition: transform .2s ease;
+	}
+	aside.open { transform: none; }
+	aside .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+	aside h2 { margin: 0; font-size: 14px; }
+	#notes { list-style: none; padding: 0; margin: 0; }
+	#notes a { display: block; padding: 6px 0; border-bottom: 1px solid var(--line); text-decoration: none; }
+	#notes a:hover { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+	<h1><a href="/" class="home" title="Home">Research Desk</a></h1>
+	<span class="model" id="version"></span>
+	<select class="model" id="model" title="Model for the next question"></select>
+	<button id="notesBtn" type="button">Notes</button>
+</header>
+
+<main id="scroller"><div id="log"></div></main>
+
+<footer>
+	<div id="approvals"></div>
+	<form id="form">
+		<textarea id="input" rows="1" placeholder="Ask a question…" autofocus></textarea>
+		<button id="send">Ask</button>
+	</form>
+	<div class="hint" id="hint">Enter to send · Shift+Enter for a new line</div>
+</footer>
+
+<aside id="drawer">
+	<div class="top"><h2 id="drawerTitle">Notes</h2><button id="closeBtn" type="button">Close</button></div>
+	<div id="drawerBody"></div>
+</aside>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const log = $("log"), input = $("input"), send = $("send"), hint = $("hint");
+
+// --- A tiny Markdown renderer: headings, lists, code, bold, italic, links. Escapes first. ---
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function inline(s) {
+	return esc(s)
+		.replace(/`([^`]+)`/g, "<code>$1</code>")
+		.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+		.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
+		.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+}
+function markdown(src) {
+	const out = [], lines = src.replace(/\r/g, "").split("\n");
+	let list = null, para = [];
+	const flush = () => {
+		if (para.length) out.push(`<p>${inline(para.join(" "))}</p>`), (para = []);
+		if (list) out.push(`</${list}>`), (list = null);
+	};
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i];
+		if (line.startsWith("```")) {
+			flush();
+			const code = [];
+			while (++i < lines.length && !lines[i].startsWith("```")) code.push(lines[i]);
+			out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);
+			continue;
+		}
+		const h = line.match(/^(#{1,3})\s+(.*)/);
+		const li = line.match(/^\s*([-*]|\d+\.)\s+(.*)/);
+		if (h) { flush(); out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); }
+		else if (li) {
+			if (para.length) out.push(`<p>${inline(para.join(" "))}</p>`), (para = []);
+			const kind = /\d/.test(li[1]) ? "ol" : "ul";
+			if (list !== kind) { if (list) out.push(`</${list}>`); out.push(`<${kind}>`); list = kind; }
+			out.push(`<li>${inline(li[2])}</li>`);
+		}
+		else if (!line.trim()) flush();
+		else { if (list) out.push(`</${list}>`), (list = null); para.push(line.trim()); }
+	}
+	flush();
+	return out.join("");
+}
+
+// --- Messages ---
+const scrollDown = () => ($("scroller").scrollTop = $("scroller").scrollHeight);
+function addMessage(role, text = "", tools = []) {
+	log.querySelector(".empty")?.remove();
+	const el = document.createElement("div");
+	el.className = `msg ${role}`;
+	if (role === "user") el.textContent = text;
+	else render(el, text, tools);
+	log.append(el);
+	scrollDown();
+	return el;
+}
+function render(el, text, tools, notes = []) {
+	const chips = tools.length
+		? `<div class="tools">${tools.map((t) => `<span class="tool">${esc(t.replace(/_/g, " "))}</span>`).join("")}</div>`
+		: "";
+	el.innerHTML = notes.map((n) => `<div class="switched">${esc(n)}</div>`).join("") + chips + markdown(text);
+}
+
+async function loadHistory() {
+	const items = await (await fetch("/api/history")).json();
+	log.innerHTML = items.length ? "" : '<div class="empty">Ask anything. Worthwhile answers are saved as notes.</div>';
+	for (const item of items) addMessage(item.role, item.text, item.tools);
+}
+
+// --- Model picker: your choice is stored by the server; the broker may switch it when a provider fails ---
+const picker = $("model");
+async function loadModels() {
+	const { current, options } = await (await fetch("/api/models")).json();
+	picker.innerHTML = options
+		.map((o) => `<option value="${esc(o.provider)}|${esc(o.modelId)}">${esc(o.label)} · ${esc(o.provider)}</option>`)
+		.join("");
+	picker.value = `${current.provider}|${current.modelId}`;
+}
+picker.addEventListener("change", async () => {
+	const [provider, modelId] = picker.value.split("|");
+	const res = await fetch("/api/model", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ provider, modelId }),
+	});
+	if (!res.ok) alert((await res.json()).error ?? "Could not switch model");
+	loadModels(); // show what the server actually uses
+});
+
+function setBusy(on, label) {
+	input.disabled = send.disabled = picker.disabled = on;
+	hint.textContent = on ? label : "Enter to send · Shift+Enter for a new line";
+	if (!on) input.focus();
+}
+
+// --- Asking: POST, then read server-sent events from the response body ---
+async function ask(content) {
+	addMessage("user", content);
+	const el = addMessage("assistant");
+	el.classList.add("cursor");
+	let text = "";
+	const tools = [];
+	const notes = []; // broker switches, shown above the answer
+	setBusy(true, "Thinking…");
+	try {
+		const res = await fetch("/api/ask", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ content, requestId: crypto.randomUUID() }),
+		});
+		if (!res.ok) throw new Error((await res.json()).error ?? res.statusText);
+		const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+		let buffer = "";
+		for (;;) {
+			const { value, done } = await reader.read();
+			if (done) break;
+			buffer += value;
+			let cut;
+			while ((cut = buffer.indexOf("\n\n")) >= 0) {
+				const event = JSON.parse(buffer.slice(0, cut).replace(/^data: /, ""));
+				buffer = buffer.slice(cut + 2);
+				if (event.type === "text") text += event.delta;
+				if (event.type === "tool") { tools.push(event.name); text += text && !text.endsWith("\n") ? "\n\n" : ""; }
+				if (event.type === "error") throw new Error(`${event.reason}${event.detail ? `\n${event.detail}` : ""}`);
+				if (event.type === "model") {
+					notes.push(`Switched to ${event.model.label ?? event.model.modelId} · ${event.model.provider}. ${event.reason}`);
+					picker.value = `${event.model.provider}|${event.model.modelId}`;
+				}
+				render(el, text, tools, notes);
+				scrollDown();
+			}
+		}
+	} catch (error) {
+		el.insertAdjacentHTML("beforeend", `<div class="error">${esc(String(error.message ?? error))}</div>`);
+	} finally {
+		el.classList.remove("cursor");
+		setBusy(false);
+	}
+}
+
+$("form").addEventListener("submit", (e) => {
+	e.preventDefault();
+	const content = input.value.trim();
+	if (!content || input.disabled) return;
+	input.value = "";
+	input.style.height = "";
+	ask(content);
+});
+input.addEventListener("keydown", (e) => {
+	if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); }
+});
+input.addEventListener("input", () => {
+	input.style.height = "";
+	input.style.height = `${input.scrollHeight}px`;
+});
+
+// --- Notes drawer ---
+const drawer = $("drawer");
+async function showNotes() {
+	const files = await (await fetch("/api/notes")).json();
+	$("drawerTitle").textContent = "Notes";
+	$("drawerBody").innerHTML = files.length
+		? `<ul id="notes">${files.map((f) => `<li><a href="#" data-file="${esc(f)}">${esc(f.replace(/\.md$/, ""))}</a></li>`).join("")}</ul>`
+		: '<p class="model">No notes yet.</p>';
+	drawer.classList.add("open");
+}
+$("drawerBody").addEventListener("click", async (e) => {
+	const file = e.target.dataset?.file;
+	if (!file) return;
+	e.preventDefault();
+	const text = await (await fetch(`/api/notes/${encodeURIComponent(file)}`)).text();
+	$("drawerTitle").innerHTML = `<a href="#" id="back">← Notes</a>`;
+	$("drawerBody").innerHTML = markdown(text);
+});
+$("drawerTitle").addEventListener("click", (e) => { if (e.target.id === "back") { e.preventDefault(); showNotes(); } });
+$("notesBtn").addEventListener("click", () => (drawer.classList.contains("open") ? drawer.classList.remove("open") : showNotes()));
+$("closeBtn").addEventListener("click", () => drawer.classList.remove("open"));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") drawer.classList.remove("open"); });
+
+// --- Start: show history; if the server is finishing an interrupted question, wait for it ---
+// --- Approvals: the agent waits for your answer before overwriting a note (even across restarts) ---
+const approvalsBox = $("approvals");
+let shownApprovals = null; // ids on screen; null = redraw on the next check (an empty list is "", so it can't mean that)
+async function refreshApprovals() {
+	const pending = await (await fetch("/api/approvals")).json().catch(() => []);
+	const ids = pending.map((a) => a.id).join(",");
+	if (ids === shownApprovals) return; // don't redraw (and close the details) on every check
+	shownApprovals = ids;
+	approvalsBox.innerHTML = pending
+		.map(
+			(a) => `<div class="approval" data-id="${esc(a.id)}">
+				<strong>Overwrite research/${esc(a.file)}?</strong> The agent wants to replace this note.
+				<details><summary>Current</summary><pre>${esc(a.existing)}</pre></details>
+				<details open><summary>Proposed</summary><pre>${esc(a.proposed)}</pre></details>
+				<div class="actions"><button class="yes" data-allow="true">Approve</button><button data-allow="false">Keep current</button></div>
+			</div>`,
+		)
+		.join("");
+	if (pending.length) scrollDown();
+}
+approvalsBox.addEventListener("click", async (e) => {
+	const allow = e.target.dataset?.allow;
+	if (allow === undefined) return;
+	const card = e.target.closest(".approval");
+	card.querySelectorAll("button").forEach((b) => (b.disabled = true));
+	const res = await fetch(`/api/approvals/${encodeURIComponent(card.dataset.id)}`, {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ allow: allow === "true" }),
+	});
+	if (!res.ok) alert((await res.json()).error ?? "Could not answer");
+	shownApprovals = null;
+	refreshApprovals();
+});
+setInterval(refreshApprovals, 1500);
+
+(async function start() {
+	refreshApprovals();
+	const state = await (await fetch("/api/state")).json();
+	$("version").textContent = `v${state.version}`;
+	await loadModels();
+	await loadHistory();
+	if (state.busy) {
+		setBusy(true, `Finishing an interrupted question: “${state.busy}”`);
+		while ((await (await fetch("/api/state")).json()).busy) await new Promise((r) => setTimeout(r, 1500));
+		await loadHistory();
+		setBusy(false);
+	}
+})();
+</script>
+</body>
+</html>

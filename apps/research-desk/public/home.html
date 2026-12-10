@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Research Desk</title>
+<style>
+	:root {
+		--bg: #fafaf9; --fg: #1c1917; --muted: #78716c; --line: #e7e5e4; --soft: #f0efed;
+		--ok: #15803d; --busy: #b45309; color-scheme: light dark;
+	}
+	@media (prefers-color-scheme: dark) {
+		:root { --bg: #161514; --fg: #e7e5e4; --muted: #8a837d; --line: #2a2826; --soft: #22201e;
+			--ok: #4ade80; --busy: #fbbf24; }
+	}
+	* { box-sizing: border-box; }
+	body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.6 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; }
+	main { max-width: 760px; margin: 0 auto; padding: 56px 20px 64px; }
+
+	h1 { font-size: 22px; font-weight: 600; margin: 0; display: flex; align-items: baseline; gap: 10px; }
+	h1 small { font-size: 13px; font-weight: 400; color: var(--muted); }
+	h1 a.arch { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--muted); text-decoration: none; }
+	h1 a.arch:hover { color: var(--fg); }
+	.lede { color: var(--muted); margin: 6px 0 0; }
+	.status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 18px 0 36px; font-size: 13px; color: var(--muted); }
+	button.stop { margin-left: auto; color: #b91c1c; border-color: currentColor; }
+	button.stop:hover { background: #b91c1c; color: #fff; }
+	button.stop:disabled { opacity: .5; cursor: default; background: none; color: var(--muted); }
+	.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 6px; vertical-align: 1px; }
+	.dot.busy { background: var(--busy); }
+
+	h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px; }
+	section { margin-bottom: 40px; }
+
+	.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+	.card {
+		display: block; border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px;
+		color: inherit; text-decoration: none; transition: border-color .15s, background .15s;
+	}
+	a.card:hover { border-color: var(--muted); background: var(--soft); }
+	.card h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+	.card p { margin: 0; color: var(--muted); font-size: 13px; }
+	.card .go { margin-top: 12px; font-size: 13px; }
+	.card.off { cursor: default; }
+	.card.off .go { color: var(--muted); }
+
+	.cmds { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+	.cmd { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line); }
+	.cmd:first-child { border-top: none; }
+	.cmd code { font: 13px ui-monospace, "SF Mono", Menlo, monospace; flex: 1; }
+	.cmd span { color: var(--muted); font-size: 13px; }
+	code.inline { font: 13px ui-monospace, "SF Mono", Menlo, monospace; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+	button {
+		font: inherit; font-size: 12px; color: var(--fg); background: none; border: 1px solid var(--line);
+		border-radius: 6px; padding: 2px 8px; cursor: pointer;
+	}
+	button:hover { background: var(--soft); }
+
+	ul.tips { margin: 0; padding-left: 1.1em; }
+	ul.tips li { margin: 4px 0; }
+	.notes { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+	<h1>Research Desk <small id="version"></small><a class="arch" href="/code-architecture">Code architecture →</a></h1>
+	<p class="lede">A research assistant that remembers, saves notes, and survives crashes. Powered by Pi Durable.</p>
+	<div class="status">
+		<span id="state"><span class="dot"></span>Checking…</span>
+		<span id="model"></span>
+		<span id="notesCount"></span>
+		<button id="stopServer" class="stop" type="button">Stop server</button>
+	</div>
+
+	<section>
+		<h2>Open in the browser</h2>
+		<div class="cards">
+			<a class="card" href="/html/">
+				<h3>Chat · HTML</h3>
+				<p>One plain page with no build step and no dependencies. The original.</p>
+				<div class="go">Open →</div>
+			</a>
+			<a class="card" href="/react/" id="reactCard">
+				<h3>Chat · React</h3>
+				<p>The same app built with React and Vite. Renders tables and full Markdown.</p>
+				<div class="go" id="reactGo">Open →</div>
+			</a>
+		</div>
+	</section>
+
+
+	<section>
+		<h2>Or use the terminal</h2>
+		<div class="cmds">
+			<div class="cmd"><code>node desk.ts</code><span>chat</span><button data-copy>Copy</button></div>
+			<div class="cmd"><code>node desk.ts "your question"</code><span>ask once</span><button data-copy>Copy</button></div>
+			<div class="cmd"><code>node desk.ts --history</code><span>show the conversation</span><button data-copy>Copy</button></div>
+		</div>
+		<p class="notes">Run these in <code class="inline">~/pidurable/apps/research-desk</code>. Stop this web server first (see below).</p>
+	</section>
+
+	<section>
+		<h2>Good to know</h2>
+		<ul class="tips">
+			<li><strong>One at a time.</strong> The web server and the terminal share one database, so only one can be open. The two browser chats both go through the web server, so they can be open together.</li>
+			<li><strong>Stopping.</strong> Web server: <code class="inline">Ctrl-C</code> in its terminal (<code class="inline">Ctrl-Z</code> only pauses, so the server ignores it and reminds you). Terminal chat: <code class="inline">/exit</code> or <code class="inline">Ctrl-D</code>.</li>
+			<li><strong>Starting the web server.</strong> <code class="inline">node server.ts</code>, then come back to this page.</li>
+			<li><strong>Approvals.</strong> Before replacing an existing note, the agent asks and waits, even across restarts. Answer in either chat (or y/n in the terminal).</li>
+			<li><strong>Crash-safe.</strong> If anything stops mid-answer, the question is finished the next time you start.</li>
+			<li><strong>Where things live.</strong> Conversation: <code class="inline">data/desk.sqlite</code>. Notes: <code class="inline">~/pidurable/research/</code>.</li>
+		</ul>
+	</section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+async function refresh() {
+	try {
+		const state = await (await fetch("/api/state")).json();
+		$("version").textContent = `v${state.version}`;
+		$("model").textContent = state.model;
+		setState(state.busy ? `Answering: “${state.busy}”` : "Ready", !!state.busy);
+		const notes = await (await fetch("/api/notes")).json();
+		$("notesCount").textContent = `${notes.length} note${notes.length === 1 ? "" : "s"} saved`;
+	} catch {
+		setState("Server not reachable", true);
+	}
+}
+
+function setState(text, warn) {
+	const dot = document.createElement("span");
+	dot.className = warn ? "dot busy" : "dot";
+	$("state").replaceChildren(dot, text); // text as text: a question can contain anything
+}
+
+// Is the React version built? The server answers /react/ with the app only once it is.
+async function checkReact() {
+	const res = await fetch("/react/").catch(() => undefined);
+	if (res?.ok) return;
+	const card = $("reactCard");
+	card.removeAttribute("href");
+	card.classList.add("off");
+	$("reactGo").innerHTML = 'Not built yet: run <code class="inline">npm run build:react</code>';
+}
+
+document.addEventListener("click", async (e) => {
+	if (!e.target.matches("[data-copy]")) return;
+	const text = e.target.closest(".cmd").querySelector("code").textContent;
+	await navigator.clipboard.writeText(text);
+	e.target.textContent = "Copied";
+	setTimeout(() => (e.target.textContent = "Copy"), 1200);
+});
+
+// Stop server: asks first, then the server closes cleanly (like Ctrl-C) and this page says how to start it again.
+let stopped = false;
+$("stopServer").addEventListener("click", async () => {
+	const state = await (await fetch("/api/state")).json().catch(() => ({}));
+	const warning = state.busy
+		? `It is answering “${state.busy}”. That answer will finish the next time you start it.\n\n`
+		: "";
+	if (!confirm(`${warning}Stop the Research Desk server?`)) return;
+	try {
+		const res = await fetch("/api/shutdown", { method: "POST" });
+		if (!res.ok) throw new Error((await res.json()).error ?? res.statusText);
+		stopped = true;
+		setState("Server stopped. Start it again with node server.ts in ~/pidurable/apps/research-desk", true);
+		$("stopServer").disabled = true;
+		$("stopServer").textContent = "Stopped";
+	} catch (error) {
+		alert(`Could not stop the server: ${error.message}`);
+	}
+});
+
+refresh();
+checkReact();
+setInterval(() => stopped || refresh(), 5000); // keep the status line current; stop asking once it's stopped
+</script>
+</body>
+</html>
