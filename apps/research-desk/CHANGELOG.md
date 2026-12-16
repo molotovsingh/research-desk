@@ -4,8 +4,8 @@
 
 - **Lock:** two starts can no longer both own the database (the lock is taken with a hard link and carries a token, so
   nobody removes a newer owner's lock); a second open in the same process is refused; a start that fails half-way
-  releases the lock at once and closes the database. A leftover or unreadable lock guard is refused with a message,
-  never removed automatically. Tests: `test/lock.test.ts`, with `test/core-worker.ts` running the real `core.ts` in
+  releases the lock at once and closes the database. When taking over a dead owner's lock, a leftover or unreadable
+  takeover guard is refused with a message, never removed automatically. Tests: `test/lock.test.ts`, with `test/core-worker.ts` running the real `core.ts` in
   child processes.
 - **Notes:** a note is written whole (a temporary file, then a rename), so a crash mid-save leaves the old note; a note
   that is a symlink or a special file is refused when read and when written, never followed or blocked on; an
