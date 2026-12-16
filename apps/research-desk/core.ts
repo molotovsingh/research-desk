@@ -1,6 +1,6 @@
 // Research Desk core: the Pi Durable harness, the tools, and one durable `ask()`.
 // Both front ends use it: desk.ts (terminal) and server.ts (browser).
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -150,36 +150,102 @@ const ResearchDesk = defineExtension({
 
 // --- Single owner ------------------------------------------------------------------------
 
-// Pi Durable allows one process to own a storage at a time. The lock file stops the terminal
-// app and the web server from opening the same database together.
-function takeLock(owner: string): void {
-	// Write the lock under a private name, then hard-link it into place. link() fails if the lock
-	// exists, atomically, so two processes starting together cannot both win, and a lock that
-	// exists is always complete (never caught half-written).
-	const temp = `${lockFile}.${process.pid}`;
-	writeFileSync(temp, JSON.stringify({ pid: process.pid, owner }));
+// Pi Durable allows one process to own a storage at a time. The lock file stops the terminal app and the web server
+// (or two copies of either) from opening the same database together, and stops one process opening it twice.
+//
+// The lock is written under a private name and hard-linked into place: link() fails if the lock exists, so two
+// starters cannot both win, and a lock that exists is always complete. A lock whose process has died is taken over
+// under an exclusive guard (desk.lock.takeover), and removed only if it is still exactly the lock that was found dead,
+// so a starter that read an old lock can never remove a newer owner's. Each lock carries a random token: only its
+// owner releases it.
+const guardFile = `${lockFile}.takeover`;
+const TAKEOVER_WAIT_MS = 2_000;
+let lockToken: string | undefined;
+let exitHookInstalled = false;
+const now = () => performance.now(); // a clock that is not moved by setting the time
+
+type Holder = { pid: number; owner: string; token?: string };
+const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** The raw contents and holder of a lock or guard file, undefined if it is missing. Throws if unrecognisable. */
+function readHolder(path: string): { raw: string; holder: Holder } | undefined {
+	let raw: string;
 	try {
-		for (let attempt = 0; attempt < 2; attempt++) {
+		raw = readFileSync(path, "utf8");
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw error;
+	}
+	try {
+		const holder = JSON.parse(raw) as Holder;
+		if (Number.isInteger(holder.pid) && holder.pid > 0) return { raw, holder };
+	} catch {
+		// falls through: not a lock this code wrote
+	}
+	throw new Error(`${path} is not a recognisable Research Desk lock. If no Research Desk is running, remove it and start again.`);
+}
+
+function takeLock(owner: string): string {
+	const token = randomUUID();
+	const mine = `${lockFile}.${process.pid}.${token}`;
+	writeFileSync(mine, JSON.stringify({ pid: process.pid, owner, token }));
+	try {
+		const deadline = now() + TAKEOVER_WAIT_MS;
+		for (;;) {
+			// One deadline for the whole attempt, checked on every pass (also when a lock comes and goes).
+			if (now() >= deadline) throw new Error("Research Desk is being opened by another process. Try again.");
 			try {
-				linkSync(temp, lockFile);
-				return;
+				linkSync(mine, lockFile);
+				return token;
 			} catch (error) {
 				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
 			}
-			let held: { pid: number; owner: string } | undefined;
-			try {
-				held = JSON.parse(readFileSync(lockFile, "utf8"));
-			} catch {
-				continue; // removed meanwhile by another process: just try linking again
-			}
-			if (held && isAlive(held.pid) && held.pid !== process.pid) {
-				throw new Error(`Research Desk is already open in the ${held.owner} (pid ${held.pid}). Close it first.`);
-			}
-			rmSync(lockFile, { force: true }); // stale: its process is gone; try once more
+			const found = readHolder(lockFile);
+			if (!found) continue; // released meanwhile: link again
+			const { holder } = found;
+			// Our own id: if this process holds the lock, it is a second open here; if not, the lock was left by an earlier
+			// process that had the same id (ids are reused), so it is dead.
+			if (holder.pid === process.pid && lockToken !== undefined) throw new Error("Research Desk is already open in this process.");
+			if (holder.pid !== process.pid && isAlive(holder.pid)) throw new Error(`Research Desk is already open in the ${holder.owner} (pid ${holder.pid}). Close it first.`);
+			takeOverDead(found.raw, deadline, token);
 		}
-		throw new Error("Could not take the Research Desk lock; try again.");
 	} finally {
-		rmSync(temp, { force: true });
+		rmSync(mine, { force: true });
+	}
+}
+
+/** Remove a dead owner's lock, if it is still exactly that lock, while holding the takeover guard. */
+function takeOverDead(deadRaw: string, deadline: number, token: string): void {
+	const mine = `${guardFile}.${process.pid}.${token}`;
+	writeFileSync(mine, JSON.stringify({ pid: process.pid, owner: "takeover", token }));
+	try {
+		for (;;) {
+			if (now() >= deadline) throw new Error("Research Desk is being opened by another process. Try again.");
+			try {
+				linkSync(mine, guardFile);
+				break;
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+			}
+			const guard = readHolder(guardFile);
+			if (!guard) continue; // released meanwhile
+			if (isAlive(guard.holder.pid)) {
+				sleepSync(25); // another starter is taking over now: let the caller look at the lock again
+				return;
+			}
+			// Its owner has gone. A takeover that finished removes its guard before its process ends, so a guard still
+			// there, unchanged, was left by a crash: never removed automatically.
+			if (readHolder(guardFile)?.raw === guard.raw) {
+				throw new Error(`${guardFile} was left by a start that crashed while taking over the lock. If no Research Desk is running, remove it and start again.`);
+			}
+		}
+	} finally {
+		rmSync(mine, { force: true });
+	}
+	try {
+		if (readHolder(lockFile)?.raw === deadRaw) rmSync(lockFile, { force: true });
+	} finally {
+		rmSync(guardFile, { force: true }); // our own guard
 	}
 }
 
@@ -187,18 +253,20 @@ function isAlive(pid: number): boolean {
 	try {
 		process.kill(pid, 0); // signal 0 only checks that the process exists
 		return true;
-	} catch {
-		return false;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "EPERM"; // exists, but belongs to someone else
 	}
 }
 
-function releaseLock(): void {
+/** Remove the lock taken with `token` (by default the one this process holds), only if the file is still that lock. */
+function releaseLock(token = lockToken): void {
+	if (!token) return;
 	try {
-		const held = JSON.parse(readFileSync(lockFile, "utf8")) as { pid: number };
-		if (held.pid === process.pid) rmSync(lockFile, { force: true });
+		if (readHolder(lockFile)?.holder.token === token) rmSync(lockFile, { force: true });
 	} catch {
-		// already gone
+		// unrecognisable: not ours to remove
 	}
+	if (lockToken === token) lockToken = undefined;
 }
 
 // --- The desk ----------------------------------------------------------------------------
@@ -225,25 +293,45 @@ export const textOf = (message: AssistantMessage | undefined) =>
 export async function openDesk(owner: "terminal" | "browser") {
 	mkdirSync(dataDir, { recursive: true });
 	mkdirSync(notesDir, { recursive: true });
-	takeLock(owner);
-	process.on("exit", releaseLock);
+	const token = takeLock(owner);
+	lockToken = token;
+	if (!exitHookInstalled) {
+		exitHookInstalled = true;
+		process.once("exit", () => releaseLock());
+	}
+	try {
+		return await openLocked(token);
+	} catch (error) {
+		// Opening failed half-way: give the lock back now, not only when the process exits.
+		releaseLock(token);
+		throw error;
+	}
+}
 
+async function openLocked(token: string) {
 	const { models, options, fallback } = setUpModels();
 	const registry = createRegistry();
 	registry.install(ResearchDesk);
 
 	const storage = await openNodeSqliteStorage(join(dataDir, "desk.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, context);
-	const root = await harness.root(context, { agent: { model: options[0]! } });
-	// Start with DESK_PROVIDER/DESK_MODEL if set, else the model chosen last time (Pi Durable stores it per conversation).
-	const stored = (await harness.snapshot(AgentDoc, root.id, context))?.model;
-	let current: ModelRef = startModel(options, stored);
-	// A fallback that was running when the process stopped wins over the start-up choice: resume() below
-	// re-sends its interrupted request, and it must go to the provider the broker had switched to.
-	const interrupted = existsSync(pendingFile) ? (JSON.parse(readFileSync(pendingFile, "utf8")) as Job) : undefined;
-	const inFlight = interrupted?.step ? options.find((o) => o.provider === interrupted.tried?.at(-1)) : undefined;
-	if (inFlight) current = inFlight;
-	if (!sameModel(stored, current)) await root.configure({ model: current }, context);
+	let root: Awaited<ReturnType<typeof harness.root>>;
+	let current: ModelRef;
+	try {
+		root = await harness.root(context, { agent: { model: options[0]! } });
+		// Start with DESK_PROVIDER/DESK_MODEL if set, else the model chosen last time (Pi Durable stores it per conversation).
+		const stored = (await harness.snapshot(AgentDoc, root.id, context))?.model;
+		current = startModel(options, stored);
+		// A fallback that was running when the process stopped wins over the start-up choice: resume() below
+		// re-sends its interrupted request, and it must go to the provider the broker had switched to.
+		const interrupted = existsSync(pendingFile) ? (JSON.parse(readFileSync(pendingFile, "utf8")) as Job) : undefined;
+		const inFlight = interrupted?.step ? options.find((o) => o.provider === interrupted.tried?.at(-1)) : undefined;
+		if (inFlight) current = inFlight;
+		if (!sameModel(stored, current)) await root.configure({ model: current }, context);
+	} catch (error) {
+		await harness.close(context).catch(() => {}); // the caller releases the lock
+		throw error;
+	}
 	const describe = (ref: ModelRef): ModelOption =>
 		options.find((o) => sameModel(o, ref)) ?? { ...ref, label: ref.modelId };
 
@@ -408,9 +496,13 @@ export async function openDesk(owner: "terminal" | "browser") {
 		return items;
 	}
 
+	let closed = false;
+	/** Close the desk and release this desk's own lock. Closing twice does nothing the second time. */
 	async function close(): Promise<void> {
+		if (closed) return;
+		closed = true;
 		await harness.close(context);
-		releaseLock();
+		releaseLock(token);
 	}
 
 	// --- Approvals: parked save_note calls waiting for "overwrite this note?" ---
