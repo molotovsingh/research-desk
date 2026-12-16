@@ -71,7 +71,7 @@ test("a pending approval survives a crash and can still be answered", E2E, async
 	await desk.start();
 	void desk.ask("Update my CRDT note").catch(() => {}); // the connection dies with the server
 	await waitForApproval(desk);
-	desk.crash(); // kill -9 while the call is parked
+	await desk.crash(); // kill -9 while the call is parked
 
 	await desk.start();
 	try {

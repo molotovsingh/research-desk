@@ -50,7 +50,7 @@ test("a crash during a fallback resumes the same fallback instead of starting th
 	void desk.ask("What is a write-ahead log?").catch(() => {}); // the connection dies with the server
 	for (let i = 0; i < 100 && count(desk, "openrouter") === 0; i++) await new Promise((r) => setTimeout(r, 100));
 	assert.equal(count(desk, "openrouter"), 1, "the fallback request started");
-	desk.crash(); // kill -9 in the middle of the fallback answer
+	await desk.crash(); // kill -9 in the middle of the fallback answer
 
 	desk.script({ openai: "credits", openrouter: "answer:Recovered answer" });
 	await desk.start();

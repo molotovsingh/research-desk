@@ -31,7 +31,7 @@ export type Desk = {
 	script: (modes: Record<string, string>) => void;
 	requests: () => { provider: string }[];
 	start: (override?: Record<string, string>) => Promise<void>; // override: environment changes for this start only
-	crash: () => void;
+	crash: () => Promise<void>; // kill -9; resolves once the process has really ended
 	stop: () => Promise<void>;
 	ask: (content: string) => Promise<string>; // the raw SSE body of /api/ask
 	state: () => Promise<{ busy: string | null; model: string }>;
@@ -110,8 +110,11 @@ export async function makeDesk(env: Record<string, string>, { imports = [] as st
 			}
 			throw new Error(`server did not start: ${output}`);
 		},
-		crash() {
-			child?.kill("SIGKILL");
+		async crash() {
+			if (!child || child.exitCode !== null || child.signalCode !== null) return;
+			const gone = new Promise((r) => child!.once("exit", r));
+			child.kill("SIGKILL");
+			await gone;
 		},
 		async stop() {
 			if (!child || child.exitCode !== null || child.signalCode !== null) return; // already ended (also when killed)

@@ -81,6 +81,12 @@ export function startModel(options: ModelOption[], stored: ModelRef | undefined)
 	return options[0]!;
 }
 
+/** A provider's default model (the first on its short list), also for a provider that has no key now. */
+export function defaultModel(provider: string): ModelRef | undefined {
+	const p = PROVIDERS.find((p) => p.name === provider);
+	return p ? { provider, modelId: p.models[0] } : undefined;
+}
+
 /** The providers you allow the broker to switch to (DESK_FALLBACK), in your order, keeping those with a key. */
 function fallbackList(options: ModelOption[]): string[] {
 	const allowed = (process.env.DESK_FALLBACK ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -88,14 +94,28 @@ function fallbackList(options: ModelOption[]): string[] {
 }
 
 /**
- * Failures worth switching providers for: the provider can't serve us (credits, key, rate limit, unknown
- * model). Not refusals or bad requests: those would fail elsewhere too, or must not be retried elsewhere.
- * A bare 403 is ambiguous (it can be a policy denial), so it only counts when the message says why.
+ * Failures worth switching providers for: the provider can't serve us (credits, key, rate limit, unknown model).
+ * Switching sends the conversation to another company, so it needs a clear reason:
+ * 1. Refusals and bad requests never switch, whatever else their message mentions: they would fail elsewhere too,
+ *    or must not be retried elsewhere. ("400 Bad Request: insufficient context window" is a bad request, not an
+ *    empty account.)
+ * 2. Then only clear availability failures switch. An unclear error does not; neither does a bare 403 (it can be a
+ *    policy denial), unless its message says why.
+ * Model errors reach us as text (Pi Durable passes the provider's message on), so these are text checks.
  */
+// "400" counts only as a status (at the start, in brackets, after "status", "status_code", "HTTP", "error" or a JSON
+// "code"), not as a number in the text ("you can only afford 400 tokens" is a credit failure).
+const REFUSED_OR_BAD =
+	/(?:^|\(|\b(?:status|status_code|http|error)\b\W{0,3}|"code"\s*:\s*)400\b|bad request|invalid[ _]request|content policy|policy|moderation|safety|refus|blocked|prohibited|not allowed/i;
+const UNAVAILABLE =
+	/\b(401|402|429)\b|\bcredits?\b|\bbalance\b|quota|billing|spending limit|rate.?limit|insufficient[ _](credits?|balance|funds|quota)|api[ _-]?key|unauthori[sz]ed|model not (found|available)|no such model/i;
+
 export function worthSwitching(reason: string | undefined, detail: unknown): boolean {
 	if (reason === "no_model") return true;
 	if (reason !== "model_error") return false;
-	return /\b(401|402|429)\b|credit|balance|quota|billing|spending limit|rate.?limit|insufficient|api key|unauthori[sz]ed|model not (found|available)/i.test(String(detail ?? ""));
+	const text = String(detail ?? "");
+	if (REFUSED_OR_BAD.test(text)) return false;
+	return UNAVAILABLE.test(text);
 }
 
 /** The next provider to try: the first allowed provider not yet tried, with its default model. */

@@ -114,7 +114,7 @@
 			<li><strong>Stopping.</strong> Web server: <code class="inline">Ctrl-C</code> in its terminal (<code class="inline">Ctrl-Z</code> only pauses, so the server ignores it and reminds you). Terminal chat: <code class="inline">/exit</code> or <code class="inline">Ctrl-D</code>.</li>
 			<li><strong>Starting the web server.</strong> <code class="inline">node server.ts</code>, then come back to this page.</li>
 			<li><strong>Approvals.</strong> Before replacing an existing note, the agent asks and waits, even across restarts. Answer in either chat (or y/n in the terminal).</li>
-			<li><strong>Crash-safe.</strong> If anything stops mid-answer, the question is finished the next time you start.</li>
+			<li><strong>Crash-safe.</strong> If anything stops mid-answer, the question resumes the next time you start, on the model it was using (if that provider's key has gone, it ends unanswered, or moves only to a fallback you allowed).</li>
 			<li><strong>Where things live.</strong> Conversation: <code class="inline">data/desk.sqlite</code>. Notes: <code class="inline">research/</code> at the top of the repository.</li>
 		</ul>
 	</section>

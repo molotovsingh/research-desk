@@ -107,7 +107,13 @@ DESK_FALLBACK=openrouter,openai node server.ts
 Refusals, bare 403s and bad requests never switch. The question is never added to the conversation twice, but if the
 server crashes during a fallback, the interrupted model request is sent again when it restarts (Pi Durable's retry), so
 a request can be billed twice. `DESK_PROVIDER=openai node server.ts` (with optional `DESK_MODEL`) overrides the stored
-choice at start-up.
+choice at start-up, except when a question was interrupted: that question resumes on the model it was using (or the
+fallback step it had reached), and the override is not applied for that run. If the interrupted question's provider no
+longer has a key, it is not sent anywhere else: it ends unanswered, or moves only to a fallback you allowed.
+
+An error counts as a reason to switch only when it clearly says the provider cannot serve you (no credits, bad key,
+rate limit, unknown model). A refusal or a bad request never switches, even if its message also mentions billing or
+quota, and an unclear error does not switch either.
 
 ## Tests
 

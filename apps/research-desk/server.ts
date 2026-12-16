@@ -70,7 +70,11 @@ async function run(job: Job, onEvent?: (event: AskEvent) => void) {
 const pending = desk.pendingJob();
 if (pending) {
 	console.log(`↻ Resuming unfinished question: "${pending.content}"`);
-	run(pending).catch((error) => console.error("resume failed:", error));
+	run(pending)
+		.then((result) => {
+			if (!result.ok) console.error(`↻ The resumed question ended unanswered (${result.reason}${result.detail ? `: ${result.detail}` : ""})`);
+		})
+		.catch((error) => console.error("resume failed:", error));
 }
 
 const json = (res: ServerResponse, status: number, body: unknown) => {

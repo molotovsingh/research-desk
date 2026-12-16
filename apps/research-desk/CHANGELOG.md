@@ -12,6 +12,12 @@
   unreadable note is reported as an error, not treated as missing; one reply's saves run one at a time, so a second
   save of the same file asks before overwriting the first. Tests: `test/notes.test.ts`, with `test/fault-notes.ts`
   (a crash in the middle of a note write).
+- **Providers:** refusals and bad requests never switch provider, even if they mention billing or quota, and unclear
+  errors do not switch; a 400 counts only as a status, not as a number in the text. An interrupted question resumes on
+  the model it was using (the fallback step's recorded target, else the provider its record names, else the
+  conversation's model); if that provider's key has gone, it ends unanswered (or uses an allowed fallback) and is never
+  moved silently; `DESK_PROVIDER`/`DESK_MODEL` are not applied to it, with a printed note. The server logs when a
+  resumed question ends unanswered. Tests: new rows in `test/models.test.ts`, and `test/restart-provider.test.ts`.
 
 ## 2.1.0
 

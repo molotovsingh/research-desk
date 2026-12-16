@@ -22,7 +22,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { bool, obj, str } from "@earendil-works/pi-schema";
-import { type ModelOption, type ModelRef, nextFallback, sameModel, setUpModels, startModel, worthSwitching } from "./models.ts";
+import { defaultModel, type ModelOption, type ModelRef, nextFallback, sameModel, setUpModels, startModel, worthSwitching } from "./models.ts";
 
 const context = BACKGROUND_CONTEXT;
 const here = dirname(fileURLToPath(import.meta.url));
@@ -332,7 +332,7 @@ function releaseLock(token = lockToken): void {
  * One question. `step` and `tried` record the broker's fallbacks so far; they are saved in pending.json
  * before each switch, so a restart resumes the same fallback instead of starting the chain again.
  */
-export type Job = { content: string; requestId: string; step?: number; tried?: string[] };
+export type Job = { content: string; requestId: string; step?: number; tried?: string[]; target?: ModelRef };
 export type AskEvent =
 	| { type: "text"; delta: string }
 	| { type: "tool"; name: string }
@@ -377,14 +377,33 @@ async function openLocked(token: string) {
 	let current: ModelRef;
 	try {
 		root = await harness.root(context, { agent: { model: options[0]! } });
-		// Start with DESK_PROVIDER/DESK_MODEL if set, else the model chosen last time (Pi Durable stores it per conversation).
 		const stored = (await harness.snapshot(AgentDoc, root.id, context))?.model;
-		current = startModel(options, stored);
-		// A fallback that was running when the process stopped wins over the start-up choice: resume() below
-		// re-sends its interrupted request, and it must go to the provider the broker had switched to.
 		const interrupted = existsSync(pendingFile) ? (JSON.parse(readFileSync(pendingFile, "utf8")) as Job) : undefined;
-		const inFlight = interrupted?.step ? options.find((o) => o.provider === interrupted.tried?.at(-1)) : undefined;
-		if (inFlight) current = inFlight;
+		if (interrupted) {
+			// A question a crash interrupted keeps the model it was using, which resume() below sends its request to:
+			// the fallback step's target if the broker had switched, else the conversation's own model. It is never
+			// replaced because that provider's key has gone (then it ends unanswered, or moves only to a fallback
+			// you allowed), nor by a start-up choice: either would send the conversation to another company.
+			// A record from before `target` was recorded names only the provider: its default model is the one the
+			// broker chose (also when that provider has no key now: then the question ends unavailable, never on the
+			// provider the record had moved away from).
+			const reached = interrupted.tried?.at(-1);
+			const fallbackTarget = interrupted.step
+				? (interrupted.target ?? options.find((o) => o.provider === reached) ?? (reached ? defaultModel(reached) : undefined))
+				: undefined;
+			current = fallbackTarget ?? stored ?? startModel(options, stored);
+			const wanted = process.env.DESK_PROVIDER;
+			if (wanted && (wanted !== current.provider || (process.env.DESK_MODEL && process.env.DESK_MODEL !== current.modelId))) {
+				console.log(
+					`Note: a question was interrupted on ${current.provider}/${current.modelId}; it resumes there (it may still end ` +
+						`unanswered, or move to a fallback you allowed). DESK_PROVIDER/DESK_MODEL are not applied for this run: ` +
+						`choose a model in the app once it has finished, or restart.`,
+				);
+			}
+		} else {
+			// Start with DESK_PROVIDER/DESK_MODEL if set, else the model chosen last time (stored per conversation).
+			current = startModel(options, stored);
+		}
 		if (!sameModel(stored, current)) await root.configure({ model: current }, context);
 	} catch (error) {
 		await harness.close(context).catch(() => {}); // the caller releases the lock
@@ -483,7 +502,8 @@ async function openLocked(token: string) {
 			if (!next) break;
 			tried.add(next.provider);
 			step += 1;
-			writeFileSync(pendingFile, JSON.stringify({ ...job, step, tried: [...tried] }));
+			// Recorded before switching, with the exact model, so a restart resumes this step on this model.
+			writeFileSync(pendingFile, JSON.stringify({ ...job, step, tried: [...tried], target: { provider: next.provider, modelId: next.modelId } }));
 			const why = `${current.provider} failed: ${String(failure?.detail ?? failure?.reason).slice(0, 120)}`;
 			await setModel(next);
 			onEvent({ type: "model", model: next, reason: why });
