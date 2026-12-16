@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## After 2.1.0: final changes (the repository is frozen; no further development)
 
 - **Lock:** two starts can no longer both own the database (the lock is taken with a hard link and carries a token, so
   nobody removes a newer owner's lock); a second open in the same process is refused; a start that fails half-way

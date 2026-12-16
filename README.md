@@ -1,5 +1,9 @@
 # Research Desk: a crash-proof research assistant on Pi Durable
 
+> **Status: frozen.** This repository is a finished example and is no longer developed. Its last changes are the
+> robustness fixes listed at the top of [the changelog](apps/research-desk/CHANGELOG.md). Issues and pull requests
+> are not being worked on.
+
 An experimental example of building an AI agent on [Pi Durable](https://earendil.com/posts/pi-durable/)
 (`@earendil-works/pi-durable`, MIT), the durable-agent library from the team behind the Pi coding agent.
 
