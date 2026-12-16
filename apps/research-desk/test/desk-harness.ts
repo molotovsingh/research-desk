@@ -26,9 +26,11 @@ export const E2E = { timeout: 30_000 };
 
 export type Desk = {
 	origin: string;
+	root: string; // the temporary folder: research/ (the notes), apps/research-desk/, home/
+	exited: () => boolean; // the server process has ended (for example, a crash the test caused)
 	script: (modes: Record<string, string>) => void;
 	requests: () => { provider: string }[];
-	start: () => Promise<void>;
+	start: (override?: Record<string, string>) => Promise<void>; // override: environment changes for this start only
 	crash: () => void;
 	stop: () => Promise<void>;
 	ask: (content: string) => Promise<string>; // the raw SSE body of /api/ask
@@ -52,7 +54,8 @@ async function freePort(): Promise<number> {
 	});
 }
 
-export async function makeDesk(env: Record<string, string>): Promise<Desk> {
+/** `imports`: extra modules loaded into the server before it starts (test-only preloads, such as fault injection). */
+export async function makeDesk(env: Record<string, string>, { imports = [] as string[] } = {}): Promise<Desk> {
 	const root = mkdtempSync(join(tmpdir(), "desk-test-"));
 	roots.push(root);
 	const app = join(root, "apps", "research-desk");
@@ -73,10 +76,14 @@ export async function makeDesk(env: Record<string, string>): Promise<Desk> {
 
 	const desk: Desk = {
 		origin,
+		root,
+		exited: () => !child || child.exitCode !== null || child.signalCode !== null,
 		script: (modes) => writeFileSync(scriptFile, JSON.stringify(modes)),
 		requests: () => readFileSync(logFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)),
-		async start() {
-			child = spawn(process.execPath, ["--import", join(here, "fake-network.ts"), "server.ts"], {
+		async start(override = {}) {
+			const from = output.length; // readiness must come from this process, not an earlier one
+			const preloads = [join(here, "fake-network.ts"), ...imports].flatMap((p) => ["--import", p]);
+			child = spawn(process.execPath, [...preloads, "server.ts"], {
 				cwd: app,
 				stdio: ["ignore", "pipe", "pipe"],
 				env: {
@@ -90,13 +97,14 @@ export async function makeDesk(env: Record<string, string>): Promise<Desk> {
 					DESK_PROVIDER: "openai",
 					DESK_MODEL: "gpt-5.4-mini",
 					...env,
+					...override,
 				},
 			});
 			servers.add(child);
 			child.stdout!.on("data", (d) => (output += d));
 			child.stderr!.on("data", (d) => (output += d));
 			for (let i = 0; i < 100; i++) {
-				if (output.includes("Ctrl-C to stop")) return;
+				if (output.slice(from).includes("Ctrl-C to stop")) return;
 				if (child.exitCode !== null) throw new Error(`server exited: ${output}`);
 				await new Promise((r) => setTimeout(r, 100));
 			}
@@ -106,10 +114,13 @@ export async function makeDesk(env: Record<string, string>): Promise<Desk> {
 			child?.kill("SIGKILL");
 		},
 		async stop() {
-			if (!child || child.exitCode !== null) return;
+			if (!child || child.exitCode !== null || child.signalCode !== null) return; // already ended (also when killed)
 			const done = new Promise((r) => child!.once("exit", r));
 			child.kill("SIGINT");
+			// A server stuck in a blocking call cannot run its Ctrl-C handler: force it after 5 s.
+			const force = setTimeout(() => child?.kill("SIGKILL"), 5_000);
 			await done;
+			clearTimeout(force);
 		},
 		ask(content) {
 			const answer = fetch(`${origin}/api/ask`, {

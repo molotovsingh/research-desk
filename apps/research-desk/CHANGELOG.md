@@ -7,6 +7,11 @@
   releases the lock at once and closes the database. A leftover or unreadable lock guard is refused with a message,
   never removed automatically. Tests: `test/lock.test.ts`, with `test/core-worker.ts` running the real `core.ts` in
   child processes.
+- **Notes:** a note is written whole (a temporary file, then a rename), so a crash mid-save leaves the old note; a note
+  that is a symlink or a special file is refused when read and when written, never followed or blocked on; an
+  unreadable note is reported as an error, not treated as missing; one reply's saves run one at a time, so a second
+  save of the same file asks before overwriting the first. Tests: `test/notes.test.ts`, with `test/fault-notes.ts`
+  (a crash in the middle of a note write).
 
 ## 2.1.0
 

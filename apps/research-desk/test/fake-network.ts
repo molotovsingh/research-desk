@@ -6,7 +6,8 @@
 //                used in order, one per request to that provider (the last one repeats).
 //   FAKE_LOG     file that gets one JSON line per provider request
 // Modes: "credits" (402), "policy" (403 refusal), "answer:<text>" (a streamed answer), "hang" (starts, never ends),
-//        "tool:<name>:<json arguments>" (the model calls a tool).
+//        "tool:<name>:<json arguments>" (the model calls a tool),
+//        "tools:<json [[name, arguments], ...]>" (several tool calls in one reply, each with its own call id).
 import { appendFileSync, readFileSync } from "node:fs";
 
 const realFetch = globalThis.fetch;
@@ -40,6 +41,12 @@ function toolCall(name: string, args: string): Response {
 	return sse([chunk({ role: "assistant", tool_calls: [call] }, null), chunk({}, "tool_calls", usage)], true);
 }
 
+function toolCalls(calls: [string, unknown][]): Response {
+	const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
+	const list = calls.map(([name, args], index) => ({ index, id: `call_${name}_${index}`, type: "function", function: { name, arguments: JSON.stringify(args) } }));
+	return sse([chunk({ role: "assistant", tool_calls: list }, null), chunk({}, "tool_calls", usage)], true);
+}
+
 function answer(text: string): Response {
 	const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
 	return sse([chunk({ role: "assistant", content: text }, null), chunk({}, "stop", usage)], true);
@@ -59,6 +66,7 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 	if (mode === "policy") return json(403, { error: { message: "Request blocked by content policy", code: 403 } });
 	if (mode === "hang") return sse([chunk({ role: "assistant", content: "Partial" }, null)], false);
 	if (mode.startsWith("answer:")) return answer(mode.slice("answer:".length));
+	if (mode.startsWith("tools:")) return toolCalls(JSON.parse(mode.slice("tools:".length)));
 	if (mode.startsWith("tool:")) {
 		const [, name, ...args] = mode.split(":");
 		return toolCall(name!, args.join(":"));

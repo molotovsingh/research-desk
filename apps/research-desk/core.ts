@@ -1,7 +1,7 @@
 // Research Desk core: the Pi Durable harness, the tools, and one durable `ask()`.
 // Both front ends use it: desk.ts (terminal) and server.ts (browser).
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -38,14 +38,68 @@ const lockFile = join(dataDir, "desk.lock");
 const slug = (title: string) =>
 	title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "note";
 
+// Notes are plain files in the notes folder, and only regular files there count: a symlink (which could lead outside
+// the folder) or a special file such as a FIFO (which could block a read forever) is refused, on read and on write.
+
 export function listNoteFiles(): string[] {
-	return readdirSync(notesDir).filter((f) => f.endsWith(".md")).sort();
+	return readdirSync(notesDir, { withFileTypes: true })
+		.filter((entry) => entry.isFile() && entry.name.endsWith(".md")) // isFile() is false for a symlink
+		.map((entry) => entry.name)
+		.sort();
 }
 
-/** Read a note by file name; basename() keeps it inside the notes folder. */
+/**
+ * Read a note by file name; basename() keeps it inside the notes folder. Undefined if it is missing, or is not a
+ * regular file: opened without following a symlink and without waiting on a FIFO, then checked on the opened file.
+ * Any other failure (no permission, an I/O error) is thrown, never taken for "missing": otherwise the approval gate
+ * would treat an unreadable note as new and let a save replace it without asking.
+ */
 export function readNoteFile(file: string): string | undefined {
 	const path = join(notesDir, basename(file));
-	return path.endsWith(".md") && existsSync(path) ? readFileSync(path, "utf8") : undefined;
+	if (!path.endsWith(".md")) return undefined;
+	let fd: number;
+	try {
+		fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "ENOENT") return undefined; // missing
+		if (code === "ELOOP" || code === "EMLINK") return undefined; // a symlink: refused (the writer refuses it too)
+		throw error;
+	}
+	try {
+		return fstatSync(fd).isFile() ? readFileSync(fd, "utf8") : undefined;
+	} finally {
+		closeSync(fd);
+	}
+}
+
+/**
+ * Write a note whole or not at all: into a private temporary file in the notes folder, then renamed into place, so a
+ * crash never leaves a half-written note (at worst a hidden leftover, removed at the next start). Refuses to replace
+ * anything that is not a regular file; rename never follows a symlink.
+ */
+function writeNoteFile(file: string, content: string): void {
+	const path = join(notesDir, basename(file));
+	try {
+		if (!lstatSync(path).isFile()) throw new Error(`research/${basename(file)} is not a regular note file; it was not changed.`);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+	}
+	const temp = join(notesDir, `.${basename(file)}.${process.pid}.${randomUUID()}.tmp`);
+	try {
+		writeFileSync(temp, content, { flag: "wx" });
+		renameSync(temp, path);
+	} catch (error) {
+		rmSync(temp, { force: true });
+		throw error;
+	}
+}
+
+/** Hidden leftovers of writes cut off by a crash. Only the lock's owner calls this, so none is in use. */
+function removeNoteLeftovers(): void {
+	for (const name of readdirSync(notesDir)) {
+		if (/^\..+\.md\.\d+\.[0-9a-f-]{36}\.tmp$/.test(name)) rmSync(join(notesDir, name), { force: true });
+	}
 }
 
 const saveNote = defineTool({
@@ -54,9 +108,12 @@ const saveNote = defineTool({
 	parameters: obj({ title: str(), body: str() }),
 	// Writing the same file twice gives the same result, so a crash mid-call can safely rerun it.
 	replay: "safe",
+	// One save at a time within a reply: two saves to the same file must not both pass the "is it new?" check before
+	// either writes (Pi Durable runs a reply's tool calls in parallel by default).
+	executionMode: "sequential",
 	execute: async ({ title, body }) => {
 		const file = noteFile(title);
-		writeFileSync(join(notesDir, file), noteContent(title, body));
+		writeNoteFile(file, noteContent(title, body));
 		return { output: [{ type: "text", text: `Saved research/${file}` }] };
 	},
 });
@@ -309,6 +366,7 @@ export async function openDesk(owner: "terminal" | "browser") {
 }
 
 async function openLocked(token: string) {
+	removeNoteLeftovers();
 	const { models, options, fallback } = setUpModels();
 	const registry = createRegistry();
 	registry.install(ResearchDesk);
