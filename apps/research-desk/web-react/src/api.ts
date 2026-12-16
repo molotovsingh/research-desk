@@ -1,7 +1,7 @@
 // The contract with server.ts. These types mirror core.ts; the server is the only thing
 // this front end knows about. Pi Durable is invisible from here.
 
-export type State = { version: string; model: string; busy: string | null };
+export type State = { version: string; model: string; busy: string | null; failed?: string | null };
 export type HistoryItem = { role: "user" | "assistant"; text: string; tools: string[] };
 export type Model = { provider: string; modelId: string; label?: string };
 export type AskEvent =

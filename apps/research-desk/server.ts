@@ -7,7 +7,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type AskEvent, type Job, listNoteFiles, openDesk, readNoteFile, VERSION } from "./core.ts";
+import { type Job, listNoteFiles, openDesk, QuestionInProgress, readNoteFile, reservedRequestId, VERSION } from "./core.ts";
 
 const PORT = Number(process.env.DESK_PORT ?? 4321);
 const HOST = "127.0.0.1"; // local only: the tools write files and there is no login
@@ -54,23 +54,14 @@ try {
 	process.exit(1);
 }
 
-// One question at a time, like a single chat. Pi Durable could queue more; this UI keeps it simple.
-let busy: string | undefined; // the question being answered
+// One question at a time, held by the core: `busy` is the question being answered, wherever it was asked (also one
+// a restart carried on). The page sees it and waits.
+const busy = () => desk.inProgress()?.content;
 
-async function run(job: Job, onEvent?: (event: AskEvent) => void) {
-	busy = job.content;
-	try {
-		return await desk.ask(job, onEvent);
-	} finally {
-		busy = undefined;
-	}
-}
-
-// A question a killed server left unfinished: finish it now. The page sees `busy` and waits.
-const pending = desk.pendingJob();
-if (pending) {
-	console.log(`↻ Resuming unfinished question: "${pending.content}"`);
-	run(pending)
+// A question a killed server left unfinished: start-up has carried it on; report how it ends.
+if (desk.recovered) {
+	console.log(`↻ Resuming unfinished question: "${desk.recovered.content}"`);
+	desk.recovered.result
 		.then((result) => {
 			if (!result.ok) console.error(`↻ The resumed question ended unanswered (${result.reason}${result.detail ? `: ${result.detail}` : ""})`);
 		})
@@ -124,7 +115,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 		return json(res, 200, { current: desk.model, options: desk.modelOptions, fallback: desk.fallback });
 	}
 	if (req.method === "POST" && url.pathname === "/api/model") {
-		if (busy) return json(res, 409, { error: "Wait for the answer to finish before switching models" });
+		if (busy()) return json(res, 409, { error: "Wait for the answer to finish before switching models" });
 		const body = (await readBody(req)) as { provider?: unknown; modelId?: unknown };
 		if (typeof body.provider !== "string" || typeof body.modelId !== "string") {
 			return json(res, 400, { error: "provider and modelId are required" });
@@ -136,7 +127,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 		}
 	}
 	if (req.method === "POST" && url.pathname === "/api/shutdown") {
-		json(res, 200, { ok: true, interrupted: busy ?? null });
+		json(res, 200, { ok: true, interrupted: busy() ?? null });
 		setTimeout(shutdown, 100); // let the reply reach the page first
 		return;
 	}
@@ -144,7 +135,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 		return json(res, 200, {
 			version: VERSION,
 			model: `${desk.model.provider}/${desk.model.modelId}`,
-			busy: busy ?? null,
+			busy: busy() ?? null,
+			failed: desk.inProgress()?.failed ?? null, // the question could not be finished: a restart carries it on
 		});
 	}
 	if (req.method === "GET" && url.pathname === "/api/history") {
@@ -169,15 +161,21 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 		const content = typeof body.content === "string" ? body.content.trim() : "";
 		const requestId = typeof body.requestId === "string" ? body.requestId : "";
 		if (!content || !requestId) return json(res, 400, { error: "content and requestId are required" });
-		if (busy) return json(res, 409, { error: `Still answering: "${busy}"` });
+		if (reservedRequestId(requestId)) return json(res, 400, { error: 'requestId may not contain "#"' });
+		const running = desk.inProgress();
+		if (running) return json(res, 409, { error: running.refusal });
 
 		// Server-sent events: one `data:` line of JSON per event.
 		res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
 		const send = (event: object) => res.write(`data: ${JSON.stringify(event)}\n\n`);
 		// If the tab closes, the answer still finishes and lands in history; we just stop sending.
-		const result = await run({ content, requestId }, (event) => {
-			if (!res.destroyed) send(event);
-		});
+		const result = await desk
+			.ask({ content, requestId }, (event) => {
+				if (!res.destroyed) send(event);
+			})
+			// Refused (another question started in between, which the check above makes unlikely), or not started (its
+			// record could not be written): say so on the stream.
+			.catch((error) => ({ ok: false as const, reason: error instanceof QuestionInProgress ? "busy" : "error", detail: (error as Error).message }));
 		if (!res.destroyed) {
 			send(result.ok ? { type: "done" } : { type: "error", reason: result.reason, detail: result.detail });
 			res.end();

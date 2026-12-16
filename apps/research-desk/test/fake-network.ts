@@ -6,6 +6,7 @@
 //                used in order, one per request to that provider (the last one repeats).
 //   FAKE_LOG     file that gets one JSON line per provider request
 // Modes: "credits" (402), "policy" (403 refusal), "answer:<text>" (a streamed answer), "hang" (starts, never ends),
+//        "late:<ms>:<text>" (starts at once, the answer arrives <ms> later),
 //        "tool:<name>:<json arguments>" (the model calls a tool),
 //        "tools:<json [[name, arguments], ...]>" (several tool calls in one reply, each with its own call id).
 import { appendFileSync, readFileSync } from "node:fs";
@@ -16,11 +17,14 @@ const HOSTS: Record<string, string> = { "api.openai.com": "openai", "openrouter.
 const json = (status: number, body: unknown) =>
 	new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-function sse(chunks: string[], end: boolean): Response {
+function sse(chunks: string[], end: boolean, delayMs = 0): Response {
 	const encoder = new TextEncoder();
 	const stream = new ReadableStream({
-		start(controller) {
-			for (const chunk of chunks) controller.enqueue(encoder.encode(`data: ${chunk}\n\n`));
+		async start(controller) {
+			const [first, ...rest] = chunks;
+			if (first !== undefined) controller.enqueue(encoder.encode(`data: ${first}\n\n`));
+			if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+			for (const chunk of rest) controller.enqueue(encoder.encode(`data: ${chunk}\n\n`));
 			if (end) {
 				controller.enqueue(encoder.encode("data: [DONE]\n\n"));
 				controller.close();
@@ -47,8 +51,11 @@ function toolCalls(calls: [string, unknown][]): Response {
 	return sse([chunk({ role: "assistant", tool_calls: list }, null), chunk({}, "tool_calls", usage)], true);
 }
 
-function answer(text: string): Response {
+function answer(text: string, delayMs = 0): Response {
 	const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
+	if (delayMs > 0) {
+		return sse([chunk({ role: "assistant", content: "" }, null), chunk({ content: text }, null), chunk({}, "stop", usage)], true, delayMs);
+	}
 	return sse([chunk({ role: "assistant", content: text }, null), chunk({}, "stop", usage)], true);
 }
 
@@ -66,6 +73,10 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 	if (mode === "policy") return json(403, { error: { message: "Request blocked by content policy", code: 403 } });
 	if (mode === "hang") return sse([chunk({ role: "assistant", content: "Partial" }, null)], false);
 	if (mode.startsWith("answer:")) return answer(mode.slice("answer:".length));
+	if (mode.startsWith("late:")) {
+		const [, ms, ...text] = mode.split(":");
+		return answer(text.join(":"), Number(ms));
+	}
 	if (mode.startsWith("tools:")) return toolCalls(JSON.parse(mode.slice("tools:".length)));
 	if (mode.startsWith("tool:")) {
 		const [, name, ...args] = mode.split(":");

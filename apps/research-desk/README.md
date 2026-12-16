@@ -122,12 +122,36 @@ npm test
 ```
 
 Runs offline in a few seconds: the fallback decisions, approvals, and the real `server.ts` against fake providers at the
-network boundary (`test/fake-network.ts`), including `kill -9` during a fallback and while an approval waits. No real provider is contacted and no key is
-used.
+network boundary (`test/fake-network.ts`), including `kill -9` during a fallback, while an approval waits, and at each
+step of completing a cancel (`test/phase-control.ts` stops the program at a named moment instead of relying on timing).
+No real provider is contacted and no key is used.
 
 ## How the crash recovery works
 
-1. Before submitting, the app writes `{content, requestId}` to `data/pending.json`.
+1. Before submitting, the app writes `{content, requestId}` to `data/pending.json`, always whole (a temporary file,
+   then a rename), so a crash in the middle of a write leaves the previous record.
 2. Pi Durable commits the input, each model turn, and each tool call to SQLite before acting on it.
-3. If the process dies, the next run finds `pending.json` and calls `harness.resume()`. It then submits the same `requestId`, which returns the *original* submission instead of creating a new one, and waits for it to finish.
+3. If the process dies, the next start finds `pending.json` and carries the question on: it calls `harness.resume()`,
+   then submits the same `requestId`, which returns the *original* submission instead of creating a new one, and waits
+   for it to finish. Opening returns as soon as this has started, not when the question finishes (it may be waiting for
+   an approval).
 4. The tools are marked `replay: "safe"`, which means rerunning them gives the same result. A tool call that gets cut off can therefore run again; anything else would be reported to the model as interrupted.
+
+**One question at a time, held by the core.** While a question is being answered (also one a restart carried on), the
+core refuses another, whichever front end asks; the browser pages and the desktop app see that it is running
+(`/api/state`). The terminal attaches to it instead of asking it again, so a restarted terminal still shows a waiting
+approval and can answer it. If a question's work fails and its record has to wait for the next start, it stays in
+progress: new questions are refused, and `/api/state` says (`failed`) that a restart will carry it on.
+
+**Cancel** (`desk.cancel()` in `core.ts`, for programs built on the core; the web pages, the terminal and the desktop
+app do not offer a stop button yet) is recorded in `pending.json` before anything is aborted, and a later write never undoes it. Completing it means: the run is aborted, a "cancelled" note
+is added to the conversation once (it has a fixed request id), and only then is the record cleared and another question
+accepted. If the process dies part-way, the next start completes the cancel before anything else can run: it marks the
+run aborted with `harness.abortTask()`, which starts nothing, before `resume()`. A cancelled question is never sent
+again or continued, including on a fallback provider. If its answer was recorded before the cancel took effect, the
+answer stands and the cancel says so (it resolves with `"answered"`; `"cancelled"` or `"idle"` otherwise). If a cancel
+cannot be completed (its note cannot be written, say), `cancel()` rejects instead of reporting success; it stays recorded, nothing else is accepted, and
+the next start completes it. No promise is made about what a model says later.
+
+Request ids are the caller's, except that they may not contain `#`: the desk derives its own ids from a question's
+with it (`<id>#fallback-1`, the cancel note's), so a caller's id can never collide with one of them.

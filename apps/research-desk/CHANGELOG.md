@@ -18,6 +18,21 @@
   conversation's model); if that provider's key has gone, it ends unanswered (or uses an allowed fallback) and is never
   moved silently; `DESK_PROVIDER`/`DESK_MODEL` are not applied to it, with a printed note. The server logs when a
   resumed question ends unanswered. Tests: new rows in `test/models.test.ts`, and `test/restart-provider.test.ts`.
+- **Question lifecycle:** the core holds the question in progress and refuses a second one (before, a second question
+  replaced the first's pending record); a question a restart carried on is no longer asked again by the front ends:
+  the terminal attaches to it (a waiting approval still reaches its prompt), the server reports it. `pending.json` is
+  written whole. `desk.cancel()` records the cancel before it aborts anything, never undoes it, and completes it (abort,
+  one "cancelled" note with a fixed id, then the record cleared) also after a crash at any step; start-up marks the
+  cancelled run aborted before any work can run. A cancel before the question is submitted, or between a provider
+  failure and the fallback, stops it before anything is sent; a cancel after the answer is recorded leaves the answer.
+  `cancel()` now resolves with `"cancelled"`, `"answered"` or `"idle"`, and rejects if the cancel could not be
+  completed (the next start completes it). A question whose work fails with its record kept stays in progress until a
+  restart: new questions are refused with that explanation, `/api/state` gains `failed`, and the HTML and React pages
+  show it instead of waiting forever. A question whose record cannot be written is not started.
+- **Request ids may not contain `#`** (`/api/ask` answers 400): the desk derives fallback-step and cancel-note ids
+  from a question's with it, and a caller's id could otherwise collide with one of them.
+- Tests: `test/question-lifecycle.test.ts`, with `test/phase-control.ts` (a preload that kills, pauses or fails the
+  program at a named moment, from outside the app) and the terminal driven from a test.
 
 ## 2.1.0
 

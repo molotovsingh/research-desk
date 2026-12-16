@@ -342,8 +342,13 @@ setInterval(refreshApprovals, 1500);
 	await loadModels();
 	await loadHistory();
 	if (state.busy) {
-		setBusy(true, `Finishing an interrupted question: “${state.busy}”`);
-		while ((await (await fetch("/api/state")).json()).busy) await new Promise((r) => setTimeout(r, 1500));
+		setBusy(true, state.failed ?? `Finishing an interrupted question: “${state.busy}”`);
+		let now = state;
+		while (now.busy && !now.failed) {
+			await new Promise((r) => setTimeout(r, 1500));
+			now = await (await fetch("/api/state")).json();
+		}
+		if (now.failed) return setBusy(true, now.failed); // it could not be finished: a restart carries it on
 		await loadHistory();
 		setBusy(false);
 	}

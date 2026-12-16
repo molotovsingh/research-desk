@@ -65,8 +65,13 @@ export function useDesk() {
 				setInfo({ version: state.version, model: state.model });
 				await Promise.all([reload(), loadModels()]);
 				if (state.busy) {
-					setBusy(`Finishing an interrupted question: “${state.busy}”`);
-					while ((await api.getState()).busy) await new Promise((r) => setTimeout(r, 1500));
+					setBusy(state.failed ?? `Finishing an interrupted question: “${state.busy}”`);
+					let now = state;
+					while (now.busy && !now.failed) {
+						await new Promise((r) => setTimeout(r, 1500));
+						now = await api.getState();
+					}
+					if (now.failed) return setBusy(now.failed); // it could not be finished: a restart carries it on
 					await reload();
 					setBusy(null);
 				}

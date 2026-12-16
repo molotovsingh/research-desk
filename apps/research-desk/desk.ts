@@ -9,7 +9,7 @@
 // Kill it mid-answer (Ctrl-C, even kill -9) and start it again: the question is finished from storage.
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline/promises";
-import { type AskEvent, type Job, listNoteFiles, openDesk, type PendingApproval, VERSION } from "./core.ts";
+import { type AskEvent, type AskResult, listNoteFiles, openDesk, type PendingApproval, VERSION } from "./core.ts";
 
 if (process.argv[2] === "--version" || process.argv[2] === "-v") {
 	console.log(`Research Desk ${VERSION}`);
@@ -62,14 +62,24 @@ async function modelCommand(arg: string): Promise<void> {
 	console.log("  Type /model N to switch.");
 }
 
-async function ask(job: Job): Promise<boolean> {
-	const result = await desk.ask(job, print);
+function report(result: AskResult): boolean {
 	process.stdout.write("\n");
 	if (result.ok) return true;
 	console.error(`\nUnanswered (${result.reason}) using ${desk.model.provider}/${desk.model.modelId}`);
 	if (result.detail) console.error(result.detail);
-	console.error("Try another model: DESK_PROVIDER=openai|google|xai|deepseek|openrouter");
+	if (result.reason !== "cancelled") console.error("Try another model: DESK_PROVIDER=openai|google|xai|deepseek|openrouter");
 	return false;
+}
+
+async function ask(content: string): Promise<boolean> {
+	return report(await desk.ask({ content, requestId: randomUUID() }, print));
+}
+
+/** The question start-up carried on (a killed run left it unfinished): follow it, approval included; never re-ask it. */
+async function follow(recovered: NonNullable<typeof desk.recovered>): Promise<boolean> {
+	console.log(`↻ Resuming unfinished question: "${recovered.content}"`);
+	desk.attach(print); // nothing to attach to if it has already ended; its result still says how
+	return report(await recovered.result);
 }
 
 async function printHistory(): Promise<void> {
@@ -87,12 +97,8 @@ if (args[0] === "--history") {
 
 if (oneShot) {
 	// One-shot mode: node desk.ts "question". A question a killed run left unfinished goes first.
-	const pending = desk.pendingJob();
-	if (pending) {
-		console.log(`↻ Resuming unfinished question: "${pending.content}"`);
-		await ask(pending);
-	}
-	if (!(await ask({ content: args.join(" "), requestId: randomUUID() }))) process.exitCode = 1;
+	if (desk.recovered) await follow(desk.recovered);
+	if (!(await ask(args.join(" ")))) process.exitCode = 1;
 } else {
 	// Chat mode: node desk.ts. Answers run in the background so the next line can answer an approval;
 	// other lines wait in a queue and are handled in order once the answer is done.
@@ -119,8 +125,8 @@ if (oneShot) {
 	});
 	rl.setPrompt("\n> ");
 
-	const start = (job: Job) => {
-		running = ask(job)
+	const start = (work: Promise<boolean>) => {
+		running = work
 			.then(
 				() => {},
 				// Closing while an approval waits ends this wait; the question itself stays pending.
@@ -141,17 +147,14 @@ if (oneShot) {
 			else if (line === "/notes") {
 				const files = listNoteFiles();
 				console.log(files.length ? files.map((f) => `  research/${f}`).join("\n") : "  (no notes yet)");
-			} else if (line) start({ content: line, requestId: randomUUID() });
+			} else if (line) start(ask(line));
 		}
 		if (!running && inputOpen) rl.prompt();
 	}
 
-	// First, finish a question a killed run left unfinished (it may be waiting for an approval).
-	const pending = desk.pendingJob();
-	if (pending) {
-		console.log(`↻ Resuming unfinished question: "${pending.content}"`);
-		start(pending);
-	} else rl.prompt();
+	// First, follow a question a killed run left unfinished (it may be waiting for an approval).
+	if (desk.recovered) start(follow(desk.recovered));
+	else rl.prompt();
 
 	// The async iterator buffers lines typed (or piped) while an answer streams, and ends on Ctrl-D.
 	for await (const raw of rl) {
